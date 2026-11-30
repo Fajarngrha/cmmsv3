@@ -1,10 +1,10 @@
 export const INVENTORY_SECTIONS = [
-  'Maintenance 2W',
-  'Maintenance 4W',
-  'Warehouse 2w',
-  'Warehouse 4w',
-  'Maintenace Dies 2w',
-  'Maintenace Dies 4w',
+  'MTN 2W',
+  'WH Indirect 4w',
+  'WH Indirect 2W',
+  'MTN Dies Press 2w',
+  'MTN Dies Molding 2w',
+  'MTN Dies DC 2w',
 ] as const
 
 function sectionKey(value: string): string {
