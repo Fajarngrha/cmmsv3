@@ -1,8 +1,20 @@
-import { Router } from 'express'
+import { Router, type Response } from 'express'
 import { verifyManagerApproval } from '../auth.js'
 import { canonicalSection } from '../sections.js'
 import { query } from '../db/index.js'
 import { rowToSparePart, rowToSparePartMovement } from '../db/mappers.js'
+
+async function requireManager(
+  body: { managerName?: string; managerPassword?: string },
+  res: Response
+) {
+  const approval = await verifyManagerApproval(body.managerName ?? '', body.managerPassword ?? '')
+  if (approval.error || !approval.user) {
+    res.status(401).json({ error: approval.error || 'Validasi manager gagal.' })
+    return null
+  }
+  return approval.user
+}
 
 function showValue(value: unknown): string {
   if (value == null || String(value).trim() === '') return 'kosong'
@@ -21,6 +33,7 @@ function describeSparePartChanges(
     ['Category', 'category'],
     ['Stock', 'stock'],
     ['Min Stock', 'min_stock'],
+    ['Harga', 'price'],
     ['Unit', 'unit'],
     ['Lokasi', 'location'],
   ]
@@ -29,6 +42,13 @@ function describeSparePartChanges(
     const newValue = showValue(after[key])
     return oldValue === newValue ? [] : [`${label} ${oldValue} → ${newValue}`]
   })
+}
+
+function parsePrice(value: unknown): number | null {
+  if (value == null || value === '') return 0
+  const n = typeof value === 'number' ? value : Number(String(value).replace(/\s/g, '').replace(',', '.'))
+  if (!Number.isFinite(n) || n < 0) return null
+  return Math.round(n * 100) / 100
 }
 
 function formatMovementReason(label: string, reason?: string): string {
@@ -57,6 +77,7 @@ inventoryRouter.post('/inventory/spare-parts', async (req, res) => {
       category?: string
       stock?: number
       minStock?: number
+      price?: number
       unit?: string
       location?: string
       spec?: string
@@ -73,9 +94,11 @@ inventoryRouter.post('/inventory/spare-parts', async (req, res) => {
     if (existing.rows.length > 0) return res.status(400).json({ error: 'Part code sudah digunakan.' })
     const stock = typeof body.stock === 'number' ? body.stock : Number(body.stock) || 0
     const minStock = typeof body.minStock === 'number' ? body.minStock : Number(body.minStock) || 0
+    const price = parsePrice(body.price)
+    if (price == null) return res.status(400).json({ error: 'Harga harus angka >= 0.' })
     const result = await query(
-      `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, unit, location, spec, for_machine)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, price, unit, location, spec, for_machine)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
       [
         partCode,
         body.name.trim(),
@@ -83,6 +106,7 @@ inventoryRouter.post('/inventory/spare-parts', async (req, res) => {
         body.category.trim(),
         stock >= 0 ? stock : 0,
         minStock >= 0 ? minStock : 0,
+        price,
         body.unit?.trim() || 'pcs',
         body.location?.trim() || '',
         body.spec?.trim() || null,
@@ -107,6 +131,8 @@ inventoryRouter.post('/inventory/spare-parts', async (req, res) => {
 inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
   try {
     const body = req.body as {
+      managerName?: string
+      managerPassword?: string
       parts: Array<{
         partCode?: string
         name?: string
@@ -114,12 +140,15 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
         category?: string
         stock?: number
         minStock?: number
+        price?: number
         unit?: string
         location?: string
         spec?: string
         forMachine?: string
       }>
     }
+    const manager = await requireManager(body, res)
+    if (!manager) return
     const list = Array.isArray(body?.parts) ? body.parts : []
     if (list.length === 0) return res.status(400).json({ error: 'Data spare parts kosong. Kirim array parts.' })
     const created: ReturnType<typeof rowToSparePart>[] = []
@@ -137,9 +166,11 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
       }
       const stock = typeof row.stock === 'number' ? row.stock : Number(row.stock) || 0
       const minStock = typeof row.minStock === 'number' ? row.minStock : Number(row.minStock) || 0
+      const price = parsePrice(row.price)
+      if (price == null) continue
       const result = await query(
-        `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, unit, location, spec, for_machine)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+        `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, price, unit, location, spec, for_machine)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
         [
           partCode,
           row.name.trim(),
@@ -147,6 +178,7 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
           row.category.trim(),
           stock >= 0 ? stock : 0,
           minStock >= 0 ? minStock : 0,
+          price,
           row.unit?.trim() || 'pcs',
           row.location?.trim() || '',
           row.spec?.trim() || null,
@@ -210,6 +242,8 @@ inventoryRouter.get('/inventory/spare-parts/history', async (req, res) => {
 
 inventoryRouter.delete('/inventory/spare-parts/history', async (req, res) => {
   try {
+    const manager = await requireManager(req.body ?? {}, res)
+    if (!manager) return
     const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : []
     const ids = rawIds.map((id: unknown) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0)
     if (ids.length === 0) {
@@ -233,17 +267,16 @@ inventoryRouter.patch('/inventory/spare-parts/:id', async (req, res) => {
       forMachine?: string
       category?: string
       minStock?: number
+      price?: number
       stock?: number
       location?: string
       managerName?: string
       managerPassword?: string
     }
 
-    const approval = await verifyManagerApproval(body.managerName ?? '', body.managerPassword ?? '')
-    if (approval.error || !approval.user) {
-      return res.status(401).json({ error: approval.error || 'Validasi manager gagal.' })
-    }
-    const approvedBy = approval.user.displayName || approval.user.username
+    const manager = await requireManager(body, res)
+    if (!manager) return
+    const approvedBy = manager.displayName || manager.username
 
     const updates: string[] = []
     const params: unknown[] = []
@@ -285,6 +318,13 @@ inventoryRouter.patch('/inventory/spare-parts/:id', async (req, res) => {
       }
       updates.push(`min_stock = $${idx++}`)
       params.push(minStock)
+    }
+
+    if (body.price !== undefined) {
+      const price = parsePrice(body.price)
+      if (price == null) return res.status(400).json({ error: 'Harga harus angka >= 0.' })
+      updates.push(`price = $${idx++}`)
+      params.push(price)
     }
 
     if (typeof body.location === 'string') {
@@ -348,6 +388,8 @@ inventoryRouter.patch('/inventory/spare-parts/:id', async (req, res) => {
 
 inventoryRouter.delete('/inventory/spare-parts/:id', async (req, res) => {
   try {
+    const manager = await requireManager(req.body ?? {}, res)
+    if (!manager) return
     const id = req.params.id
     const deleted = await query('DELETE FROM spare_parts WHERE id = $1 RETURNING id', [id])
     if (deleted.rows.length === 0) return res.status(404).json({ error: 'Spare part tidak ditemukan.' })

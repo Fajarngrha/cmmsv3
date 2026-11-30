@@ -5,6 +5,7 @@ import { AddSparePartModal } from '../components/AddSparePartModal'
 import { EditSparePartModal } from '../components/EditSparePartModal'
 import { IssueSparePartModal } from '../components/IssueSparePartModal'
 import { ReceiveSparePartModal } from '../components/ReceiveSparePartModal'
+import { ManagerConfirmModal } from '../components/ManagerConfirmModal'
 import { INVENTORY_SECTIONS, canonicalSection } from '../constants/sections'
 import { buildCsvContent, csvField, downloadCsv, exportToCsv, parseCsvToObjects, type CsvColumn } from '../utils/exportToCsv'
 
@@ -16,10 +17,25 @@ interface SparePart {
   category: string
   stock: number
   minStock: number
+  price: number
   unit: string
   location: string
   spec?: string
   forMachine?: string
+}
+
+interface ImportPartPayload {
+  partCode?: string
+  name: string
+  spec?: string
+  forMachine?: string
+  category: string
+  section: string
+  stock: number
+  minStock: number
+  price: number
+  unit: string
+  location?: string
 }
 
 interface SparePartMovement {
@@ -45,6 +61,7 @@ const IMPORT_CSV_COLUMNS: CsvColumn<Record<string, string | number>>[] = [
   { header: 'Category', key: 'category' },
   { header: 'Stock', key: 'stock' },
   { header: 'Min Stock', key: 'minStock' },
+  { header: 'Harga', key: 'price' },
   { header: 'Unit', key: 'unit' },
   { header: 'Location', key: 'location' },
   { header: 'Spesifikasi', key: 'spec' },
@@ -53,11 +70,33 @@ const IMPORT_CSV_COLUMNS: CsvColumn<Record<string, string | number>>[] = [
 
 /** Contoh baris untuk template import. */
 const IMPORT_TEMPLATE_ROWS: Record<string, string | number>[] = [
-  { partCode: 'PRT-001', name: 'Bearing 6205', section: 'Molding', category: 'Bearings', stock: 10, minStock: 2, unit: 'pcs', location: 'Gudang A', spec: 'Deep groove', forMachine: 'NC 12' },
-  { partCode: 'PRT-002', name: 'Filter Oli', section: 'Umum', category: 'Filters', stock: 5, minStock: 1, unit: 'pcs', location: 'Gudang B', spec: '', forMachine: '' },
+  { partCode: 'PRT-001', name: 'Bearing 6205', section: 'Molding', category: 'Bearings', stock: 10, minStock: 2, price: 25000, unit: 'pcs', location: 'Gudang A', spec: 'Deep groove', forMachine: 'NC 12' },
+  { partCode: 'PRT-002', name: 'Filter Oli', section: 'Umum', category: 'Filters', stock: 5, minStock: 1, price: 40000, unit: 'pcs', location: 'Gudang B', spec: '', forMachine: '' },
 ]
 const ROWS_PER_PAGE = 50
 const HISTORY_ROWS_PER_PAGE = 50
+
+function formatRupiah(value: number): string {
+  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(value || 0)
+}
+
+function parseMoney(value: string): number {
+  const raw = value.replace(/rp/gi, '').replace(/\s/g, '').trim()
+  if (!raw) return 0
+  const lastComma = raw.lastIndexOf(',')
+  const lastDot = raw.lastIndexOf('.')
+  let normalized = raw
+  if (lastComma >= 0 && lastDot >= 0) {
+    normalized = lastComma > lastDot ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(/,/g, '')
+  } else if (lastComma >= 0) {
+    const parts = raw.split(',')
+    normalized = parts.length === 2 && parts[1].length <= 2 ? raw.replace(',', '.') : raw.replace(/,/g, '')
+  } else if ((raw.match(/\./g) || []).length > 1) {
+    normalized = raw.replace(/\./g, '')
+  }
+  const n = Number(normalized.replace(/[^\d.-]/g, ''))
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0
+}
 
 function downloadImportTemplate() {
   const content = buildCsvContent(IMPORT_TEMPLATE_ROWS, IMPORT_CSV_COLUMNS)
@@ -82,6 +121,12 @@ export function Inventory() {
   const [historyPage, setHistoryPage] = useState(1)
   const [importMessage, setImportMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [importing, setImporting] = useState(false)
+  const [pendingImport, setPendingImport] = useState<ImportPartPayload[] | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<SparePart | null>(null)
+  const [pendingClearIds, setPendingClearIds] = useState<number[] | null>(null)
+  const [pendingClearLabel, setPendingClearLabel] = useState('')
+  const [managerSubmitting, setManagerSubmitting] = useState(false)
+  const [managerError, setManagerError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const load = () => {
@@ -138,6 +183,7 @@ export function Inventory() {
               section: canonicalSection(csvField(r, 'Section', 'section')),
               stock: Number(csvField(r, 'Stock', 'stock', 'Stok')) || 0,
               minStock: Number(csvField(r, 'Min Stock', 'minStock', 'Min Stok')) || 0,
+              price: parseMoney(csvField(r, 'Harga', 'price', 'Price', 'Harga Satuan')),
               unit: csvField(r, 'Unit', 'unit') || 'pcs',
               location: csvField(r, 'Location', 'location', 'Lokasi') || undefined,
             }
@@ -152,28 +198,104 @@ export function Inventory() {
           })
           return
         }
-        fetch(apiUrl('/api/inventory/spare-parts/import'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ parts: payload }),
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            load()
-            loadHistory()
-            const msg = data.skipped
-              ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati (Part Code duplikat).`
-              : `${data.imported ?? 0} spare part berhasil diimpor.`
-            setImportMessage({ type: 'ok', text: msg })
-          })
-          .catch(() => setImportMessage({ type: 'err', text: 'Gagal mengimpor. Periksa koneksi atau format data.' }))
-          .finally(() => setImporting(false))
+        setImporting(false)
+        setManagerError('')
+        setPendingImport(payload)
       } catch {
         setImporting(false)
         setImportMessage({ type: 'err', text: 'Format CSV tidak valid.' })
       }
     }
     reader.readAsText(file, 'UTF-8')
+  }
+
+  const closeManagerPrompt = () => {
+    if (managerSubmitting) return
+    setPendingImport(null)
+    setPendingDelete(null)
+    setPendingClearIds(null)
+    setPendingClearLabel('')
+    setManagerError('')
+  }
+
+  const confirmImport = (managerName: string, managerPassword: string) => {
+    if (!pendingImport) return
+    setManagerError('')
+    setManagerSubmitting(true)
+    setImporting(true)
+    fetch(apiUrl('/api/inventory/spare-parts/import'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parts: pendingImport, managerName, managerPassword }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || 'Gagal mengimpor. Periksa koneksi atau format data.')
+        return data as { imported?: number; skipped?: number }
+      })
+      .then((data) => {
+        load()
+        loadHistory()
+        const msg = data.skipped
+          ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati (Part Code duplikat).`
+          : `${data.imported ?? 0} spare part berhasil diimpor.`
+        setImportMessage({ type: 'ok', text: msg })
+        setPendingImport(null)
+      })
+      .catch((err: Error) => setManagerError(err.message || 'Gagal mengimpor. Periksa koneksi atau format data.'))
+      .finally(() => {
+        setImporting(false)
+        setManagerSubmitting(false)
+      })
+  }
+
+  const confirmDelete = (managerName: string, managerPassword: string) => {
+    if (!pendingDelete) return
+    setManagerError('')
+    setManagerSubmitting(true)
+    fetch(apiUrl(`/api/inventory/spare-parts/${pendingDelete.id}`), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ managerName, managerPassword }),
+    })
+      .then(async (r) => {
+        if (!r.ok) {
+          const data = await r.json().catch(() => ({}))
+          throw new Error(data.error || 'Gagal menghapus spare part.')
+        }
+      })
+      .then(() => {
+        setPendingDelete(null)
+        load()
+        loadHistory()
+      })
+      .catch((err: Error) => setManagerError(err.message || 'Gagal menghapus spare part.'))
+      .finally(() => setManagerSubmitting(false))
+  }
+
+  const confirmClearHistory = (managerName: string, managerPassword: string) => {
+    if (!pendingClearIds || pendingClearIds.length === 0) return
+    setManagerError('')
+    setManagerSubmitting(true)
+    fetch(apiUrl('/api/inventory/spare-parts/history'), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: pendingClearIds, managerName, managerPassword }),
+    })
+      .then(async (r) => {
+        if (!r.ok) {
+          const data = await r.json().catch(() => ({}))
+          throw new Error(data.error || 'Gagal menghapus history.')
+        }
+      })
+      .then(() => {
+        setPendingClearIds(null)
+        setPendingClearLabel('')
+        loadHistory()
+        setHistoryPage(1)
+      })
+      .catch((err: Error) => setManagerError(err.message || 'Gagal menghapus history.'))
+      .finally(() => setManagerSubmitting(false))
   }
 
   const sectionOf = (p: SparePart) => canonicalSection(p.section)
@@ -234,6 +356,7 @@ export function Inventory() {
   }, [history])
 
   const lowStockCount = partsForSection.filter((p) => p.stock < p.minStock).length
+  const warehouseValue = partsForSection.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.stock) || 0), 0)
   const sectionOptions = [...new Set([...INVENTORY_SECTIONS, ...parts.map(sectionOf).filter(Boolean)])]
   const filteredHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase()
@@ -282,6 +405,10 @@ export function Inventory() {
           <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Minimum Stock</div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{lowStockCount}</div>
         </div>
+        <div className="card" style={{ borderLeft: '4px solid #16a34a' }}>
+          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Estimasi Dana Gudang</div>
+          <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{formatRupiah(warehouseValue)}</div>
+        </div>
         <input
           ref={fileInputRef}
           type="file"
@@ -302,6 +429,8 @@ export function Inventory() {
               { header: 'Category', key: 'category' },
               { header: 'Stock', key: 'stock' },
               { header: 'Min Stock', key: 'minStock' },
+              { header: 'Harga', key: 'price' },
+              { header: 'Total Harga', getValue: (p) => (Number(p.price) || 0) * (Number(p.stock) || 0) },
               { header: 'Unit', key: 'unit' },
               { header: 'Location', key: 'location' },
               { header: 'Status', getValue: (p) => (p.stock < p.minStock ? 'Low Stock' : 'OK') },
@@ -416,6 +545,8 @@ export function Inventory() {
                 <th style={{ padding: '0.75rem' }}>Stock</th>
                 <th style={{ padding: '0.75rem' }}>Min Stock</th>
                 <th style={{ padding: '0.75rem' }}>Unit</th>
+                <th style={{ padding: '0.75rem' }}>Harga</th>
+                <th style={{ padding: '0.75rem' }}>Total Harga</th>
                 <th style={{ padding: '0.75rem' }}>Lokasi</th>
                 <th style={{ padding: '0.75rem' }}>Status</th>
                 <th style={{ padding: '0.75rem', minWidth: 148 }}>Actions</th>
@@ -437,6 +568,8 @@ export function Inventory() {
                     <td style={{ padding: '0.75rem', fontWeight: 500 }}>{p.stock}</td>
                     <td style={{ padding: '0.75rem' }}>{p.minStock}</td>
                     <td style={{ padding: '0.75rem' }}>{p.unit}</td>
+                    <td style={{ padding: '0.75rem', whiteSpace: 'nowrap' }}>{formatRupiah(Number(p.price) || 0)}</td>
+                    <td style={{ padding: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}>{formatRupiah((Number(p.price) || 0) * (Number(p.stock) || 0))}</td>
                     <td style={{ padding: '0.75rem' }}>{p.location}</td>
                     <td style={{ padding: '0.75rem' }}>
                       {isLow ? (
@@ -480,16 +613,8 @@ export function Inventory() {
                           title="Delete"
                           aria-label="Delete"
                           onClick={() => {
-                            if (window.confirm(`Hapus spare part ${p.partCode} (${p.name})?`)) {
-                              fetch(apiUrl(`/api/inventory/spare-parts/${p.id}`), { method: 'DELETE' })
-                                .then((r) => {
-                                  if (r.ok) {
-                                    load()
-                                    loadHistory()
-                                  }
-                                })
-                                .catch(() => {})
-                            }
+                            setManagerError('')
+                            setPendingDelete(p)
                           }}
                           style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', borderRadius: 6, cursor: 'pointer' }}
                         >
@@ -607,19 +732,9 @@ export function Inventory() {
                 historySectionFilter || 'semua section',
                 historySearch.trim() ? `pencarian "${historySearch.trim()}"` : '',
               ].filter(Boolean)
-              if (!window.confirm(`Hapus ${filteredHistory.length} riwayat yang sesuai filter (${filters.join(', ')})? Data di luar filter tidak dihapus.`)) return
-              fetch(apiUrl('/api/inventory/spare-parts/history'), {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ids: filteredHistory.map((h) => Number(h.id)) }),
-              })
-                .then((r) => {
-                  if (r.ok) {
-                    loadHistory()
-                    setHistoryPage(1)
-                  }
-                })
-                .catch(() => {})
+              setManagerError('')
+              setPendingClearLabel(filters.join(', '))
+              setPendingClearIds(filteredHistory.map((h) => Number(h.id)))
             }}
           >
             Clear History
@@ -749,6 +864,33 @@ export function Inventory() {
             load()
             loadHistory()
           }}
+        />
+      )}
+      {pendingImport && (
+        <ManagerConfirmModal
+          description={`Import ${pendingImport.length} spare part perlu disetujui manager.`}
+          submitting={managerSubmitting}
+          error={managerError}
+          onCancel={closeManagerPrompt}
+          onConfirm={confirmImport}
+        />
+      )}
+      {pendingDelete && (
+        <ManagerConfirmModal
+          description={`Hapus spare part ${pendingDelete.partCode} (${pendingDelete.name}) perlu disetujui manager.`}
+          submitting={managerSubmitting}
+          error={managerError}
+          onCancel={closeManagerPrompt}
+          onConfirm={confirmDelete}
+        />
+      )}
+      {pendingClearIds && (
+        <ManagerConfirmModal
+          description={`Hapus ${pendingClearIds.length} riwayat yang sesuai filter (${pendingClearLabel}) perlu disetujui manager. Data di luar filter tidak dihapus.`}
+          submitting={managerSubmitting}
+          error={managerError}
+          onCancel={closeManagerPrompt}
+          onConfirm={confirmClearHistory}
         />
       )}
     </div>

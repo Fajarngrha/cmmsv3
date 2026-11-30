@@ -121,6 +121,7 @@ CREATE TABLE spare_parts (
   category VARCHAR(100) NOT NULL,
   stock INTEGER NOT NULL DEFAULT 0,
   min_stock INTEGER NOT NULL DEFAULT 0,
+  price NUMERIC(14, 2) NOT NULL DEFAULT 0,
   unit VARCHAR(20) NOT NULL DEFAULT 'pcs',
   location VARCHAR(100),
   spec VARCHAR(500),
@@ -136,6 +137,7 @@ CREATE INDEX idx_spare_parts_section ON spare_parts (section);
 COMMENT ON COLUMN spare_parts.spec IS 'Spesifikasi part';
 COMMENT ON COLUMN spare_parts.for_machine IS 'Untuk mesin';
 COMMENT ON COLUMN spare_parts.section IS 'Section pemilik / pemakai part. Umum = stok bersama semua section.';
+COMMENT ON COLUMN spare_parts.price IS 'Harga satuan. Total nilai = price * stock.';
 
 -- ------------------------------------------------------------
 -- Tabel: spare_part_history (audit in/out)

@@ -55,6 +55,7 @@ export function rowToSparePart(row: Record<string, unknown>) {
     category: row.category,
     stock: Number(row.stock ?? 0),
     minStock: Number(row.min_stock ?? 0),
+    price: Number(row.price ?? 0),
     unit: row.unit ?? 'pcs',
     location: row.location ?? '',
     spec: row.spec ?? undefined,

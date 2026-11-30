@@ -130,6 +130,7 @@ export interface SparePart {
   category: string
   stock: number
   minStock: number
+  price: number
   unit: string
   location: string
   spec?: string

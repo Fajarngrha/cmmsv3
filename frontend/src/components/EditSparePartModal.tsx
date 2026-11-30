@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { apiUrl } from '../api'
 import { INVENTORY_SECTIONS, canonicalSection } from '../constants/sections'
+import { ManagerConfirmModal } from './ManagerConfirmModal'
 
 interface SparePart {
   id: string
@@ -10,6 +11,7 @@ interface SparePart {
   category: string
   stock: number
   minStock: number
+  price?: number
   unit?: string
   location: string
   spec?: string
@@ -29,15 +31,15 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
   const [forMachine, setForMachine] = useState(part.forMachine ?? '')
   const [category, setCategory] = useState(part.category)
   const [stock, setStock] = useState<number | ''>(part.stock)
+  const [price, setPrice] = useState<number | ''>(part.price ?? 0)
   const [minStock, setMinStock] = useState<number | ''>(part.minStock)
   const [location, setLocation] = useState(part.location ?? '')
   const [awaitingManager, setAwaitingManager] = useState(false)
-  const [managerName, setManagerName] = useState('')
-  const [managerPassword, setManagerPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
   const stockNum = stock === '' ? NaN : Number(stock)
+  const priceNum = price === '' ? NaN : Number(price)
   const min = minStock === '' ? 0 : Number(minStock)
 
   const validateForm = () => {
@@ -53,6 +55,10 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
       setError('Stock harus bilangan bulat >= 0.')
       return false
     }
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setError('Harga harus angka >= 0.')
+      return false
+    }
     if (!Number.isInteger(min) || min < 0) {
       setError('Min stock harus bilangan bulat >= 0.')
       return false
@@ -64,18 +70,11 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
     e.preventDefault()
     setError('')
     if (!validateForm()) return
-    setManagerName('')
-    setManagerPassword('')
     setAwaitingManager(true)
   }
 
-  const saveWithManager = (e: React.FormEvent) => {
-    e.preventDefault()
+  const saveWithManager = (managerName: string, managerPassword: string) => {
     setError('')
-    if (!managerName.trim() || !managerPassword) {
-      setError('Manager dan password wajib diisi.')
-      return
-    }
     setSubmitting(true)
     fetch(apiUrl(`/api/inventory/spare-parts/${part.id}`), {
       method: 'PATCH',
@@ -87,6 +86,7 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
         forMachine,
         category: category.trim(),
         stock: stockNum,
+        price: priceNum,
         minStock: min,
         location: location.trim(),
         managerName: managerName.trim(),
@@ -188,6 +188,20 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
             </p> */}
           </div>
 
+          <div className="form-group">
+            <label className="label" htmlFor="edit-price">Harga satuan (Rp) *</label>
+            <input
+              id="edit-price"
+              className="input"
+              type="number"
+              min={0}
+              step="0.01"
+              value={price}
+              onChange={(e) => setPrice(e.target.value === '' ? '' : Number(e.target.value))}
+              required
+            />
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
             <div className="form-group">
               <label className="label" htmlFor="edit-category">Category *</label>
@@ -239,89 +253,16 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
         </form>
       </div>
       {awaitingManager && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="manager-confirm-title"
-          style={{ zIndex: 80 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) {
-              setAwaitingManager(false)
-              setError('')
-            }
+        <ManagerConfirmModal
+          description={`Perubahan stok ${part.partCode} dari ${part.stock} menjadi ${stockNum} ${part.unit || 'pcs'} perlu disetujui manager.`}
+          submitting={submitting}
+          error={error}
+          onCancel={() => {
+            setAwaitingManager(false)
+            setError('')
           }}
-        >
-          <div className="modal-content" style={{ maxWidth: 400 }}>
-            <div className="modal-header">
-              <h2 id="manager-confirm-title">Validasi Manager</h2>
-              <button
-                type="button"
-                className="modal-close"
-                aria-label="Tutup"
-                disabled={submitting}
-                onClick={() => {
-                  setAwaitingManager(false)
-                  setError('')
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <form onSubmit={saveWithManager} style={{ padding: '0 1.25rem 1.25rem' }}>
-              <p style={{ margin: '0 0 1rem', color: '#64748b', fontSize: '0.9rem' }}>
-                Perubahan stok {part.partCode} dari {part.stock} menjadi {stockNum} {part.unit || 'pcs'} perlu disetujui manager.
-              </p>
-              <div className="form-group">
-                <label className="label" htmlFor="manager-name">Manager *</label>
-                <input
-                  id="manager-name"
-                  className="input"
-                  value={managerName}
-                  onChange={(e) => setManagerName(e.target.value)}
-                  placeholder="Nama"
-                  autoComplete="off"
-                  autoFocus
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="label" htmlFor="manager-password">Password *</label>
-                <input
-                  id="manager-password"
-                  className="input"
-                  type="password"
-                  value={managerPassword}
-                  onChange={(e) => setManagerPassword(e.target.value)}
-                  placeholder="Password"
-                  autoComplete="off"
-                  required
-                />
-              </div>
-              {error && (
-                <div style={{ padding: '0.5rem', background: '#fee2e2', borderRadius: 6, marginBottom: '1rem', fontSize: '0.9rem', color: '#991b1b' }}>
-                  {error}
-                </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={submitting}
-                  onClick={() => {
-                    setAwaitingManager(false)
-                    setError('')
-                  }}
-                >
-                  Batal
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? 'Menyimpan...' : 'OK'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          onConfirm={saveWithManager}
+        />
       )}
     </div>
   )

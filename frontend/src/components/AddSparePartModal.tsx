@@ -18,6 +18,7 @@ export function AddSparePartModal({ onClose, onSuccess }: AddSparePartModalProps
   const [category, setCategory] = useState('')
   const [stock, setStock] = useState<number | ''>(0)
   const [minStock, setMinStock] = useState<number | ''>(0)
+  const [price, setPrice] = useState<number | ''>(0)
   const [unit, setUnit] = useState('pcs')
   const [location, setLocation] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -34,6 +35,11 @@ export function AddSparePartModal({ onClose, onSuccess }: AddSparePartModalProps
       setError('Kategori wajib diisi.')
       return
     }
+    const priceNum = price === '' ? 0 : Number(price)
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setError('Harga harus angka >= 0.')
+      return
+    }
     setSubmitting(true)
     fetch(apiUrl('/api/inventory/spare-parts'), {
       method: 'POST',
@@ -47,6 +53,7 @@ export function AddSparePartModal({ onClose, onSuccess }: AddSparePartModalProps
         category: category.trim(),
         stock: stock === '' ? 0 : Number(stock),
         minStock: minStock === '' ? 0 : Number(minStock),
+        price: price === '' ? 0 : Number(price),
         unit: unit.trim() || 'pcs',
         location: location.trim() || undefined,
       }),
@@ -185,6 +192,19 @@ export function AddSparePartModal({ onClose, onSuccess }: AddSparePartModalProps
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="form-group">
+              <label className="label" htmlFor="price">Harga satuan (Rp)</label>
+              <input
+                id="price"
+                className="input"
+                type="number"
+                min={0}
+                step="0.01"
+                value={price}
+                onChange={(e) => setPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                placeholder="0"
+              />
+            </div>
             <div className="form-group">
               <label className="label" htmlFor="unit">Unit</label>
               <select

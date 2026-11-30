@@ -116,6 +116,10 @@ export async function ensureSparePartHistoryValidation(): Promise<void> {
   await query(`CREATE INDEX IF NOT EXISTS idx_spare_part_history_section ON spare_part_history (section)`)
 }
 
+export async function ensureSparePartsPrice(): Promise<void> {
+  await query(`ALTER TABLE spare_parts ADD COLUMN IF NOT EXISTS price NUMERIC(14, 2) NOT NULL DEFAULT 0`)
+}
+
 export async function ensureSparePartsSection(): Promise<void> {
   await query(`ALTER TABLE spare_parts ADD COLUMN IF NOT EXISTS section VARCHAR(100)`)
   await query(`CREATE INDEX IF NOT EXISTS idx_spare_parts_section ON spare_parts (section)`)
