@@ -231,15 +231,18 @@ export function Inventory() {
       .then(async (res) => {
         const data = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(data.error || 'Gagal mengimpor. Periksa koneksi atau format data.')
-        return data as { imported?: number; skipped?: number }
+        return data as { imported?: number; skipped?: number; failed?: number; error?: string }
       })
       .then((data) => {
         load()
         loadHistory()
-        const msg = data.skipped
-          ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati (Part Code duplikat).`
-          : `${data.imported ?? 0} spare part berhasil diimpor.`
-        setImportMessage({ type: 'ok', text: msg })
+        const msg = [
+          data.skipped
+            ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati (Part Code duplikat).`
+            : `${data.imported ?? 0} spare part berhasil diimpor.`,
+          data.failed ? `${data.failed} baris gagal. ${data.error || ''}`.trim() : '',
+        ].filter(Boolean).join(' ')
+        setImportMessage({ type: data.failed ? 'err' : 'ok', text: msg })
         setPendingImport(null)
       })
       .catch((err: Error) => setManagerError(err.message || 'Gagal mengimpor. Periksa koneksi atau format data.'))

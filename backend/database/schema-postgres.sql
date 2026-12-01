@@ -115,17 +115,17 @@ COMMENT ON COLUMN permintaan_perbaikan.wo_id IS 'e.g. Req1032';
 DROP TABLE IF EXISTS spare_parts CASCADE;
 CREATE TABLE spare_parts (
   id SERIAL PRIMARY KEY,
-  part_code VARCHAR(50) NOT NULL,
-  name VARCHAR(255) NOT NULL,
-  section VARCHAR(100) NOT NULL DEFAULT 'Umum',
-  category VARCHAR(100) NOT NULL,
+  part_code VARCHAR(120) NOT NULL,
+  name VARCHAR(500) NOT NULL,
+  section VARCHAR(150) NOT NULL DEFAULT 'Umum',
+  category VARCHAR(200) NOT NULL,
   stock INTEGER NOT NULL DEFAULT 0,
   min_stock INTEGER NOT NULL DEFAULT 0,
   price NUMERIC(14, 2) NOT NULL DEFAULT 0,
-  unit VARCHAR(20) NOT NULL DEFAULT 'pcs',
-  location VARCHAR(100),
-  spec VARCHAR(500),
-  for_machine VARCHAR(255),
+  unit VARCHAR(50) NOT NULL DEFAULT 'pcs',
+  location VARCHAR(255),
+  spec TEXT,
+  for_machine TEXT,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
@@ -146,12 +146,12 @@ DROP TABLE IF EXISTS spare_part_history CASCADE;
 CREATE TABLE spare_part_history (
   id SERIAL PRIMARY KEY,
   part_id INTEGER NOT NULL REFERENCES spare_parts(id) ON DELETE CASCADE,
-  part_code VARCHAR(50) NOT NULL,
-  part_name VARCHAR(255) NOT NULL,
-  section VARCHAR(100) NOT NULL DEFAULT 'Umum',
+  part_code VARCHAR(120) NOT NULL,
+  part_name VARCHAR(500) NOT NULL,
+  section VARCHAR(150) NOT NULL DEFAULT 'Umum',
   type VARCHAR(10) NOT NULL CHECK (type IN ('in', 'out', 'edit')),
   qty INTEGER NOT NULL,
-  unit VARCHAR(20) NOT NULL,
+  unit VARCHAR(50) NOT NULL,
   reason TEXT,
   pic VARCHAR(100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

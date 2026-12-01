@@ -1,5 +1,5 @@
 import { Router, type Response } from 'express'
-import { verifyManagerApproval } from '../auth.js'
+import { verifyManagerApproval, ensureSparePartsPrice } from '../auth.js'
 import { canonicalSection } from '../sections.js'
 import { query } from '../db/index.js'
 import { rowToSparePart, rowToSparePartMovement } from '../db/mappers.js'
@@ -49,6 +49,21 @@ function parsePrice(value: unknown): number | null {
   const n = typeof value === 'number' ? value : Number(String(value).replace(/\s/g, '').replace(',', '.'))
   if (!Number.isFinite(n) || n < 0) return null
   return Math.round(n * 100) / 100
+}
+
+function toInt(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(String(value ?? '').replace(/\s/g, '').replace(',', '.'))
+  if (!Number.isFinite(n) || n < 0) return 0
+  return Math.min(2147483647, Math.round(n))
+}
+
+function dbErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'Terjadi kesalahan database.'
+  if (/column "price"/i.test(message)) return 'Kolom harga belum ada di database. Restart backend setelah update kode.'
+  if (/value too long/i.test(message)) return 'Ada isian yang terlalu panjang (Part Code, Nama, Unit, atau Section).'
+  if (/invalid input syntax for type integer/i.test(message)) return 'Stock atau Min Stock harus bilangan bulat.'
+  if (/duplicate key/i.test(message)) return 'Part Code duplikat.'
+  return message
 }
 
 function formatMovementReason(label: string, reason?: string): string {
@@ -149,56 +164,83 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
     }
     const manager = await requireManager(body, res)
     if (!manager) return
+    await ensureSparePartsPrice()
     const list = Array.isArray(body?.parts) ? body.parts : []
     if (list.length === 0) return res.status(400).json({ error: 'Data spare parts kosong. Kirim array parts.' })
     const created: ReturnType<typeof rowToSparePart>[] = []
     let skipped = 0
+    let failed = 0
+    let firstError = ''
     let countResult = await query('SELECT COUNT(*)::int AS c FROM spare_parts')
     let nextNum = countResult.rows[0]?.c ?? 0
     for (const row of list) {
       if (!row.name?.trim() || !row.category?.trim()) continue
       nextNum += 1
       const partCode = row.partCode?.trim() || `PRT-${String(nextNum).padStart(3, '0')}`
-      const existing = await query('SELECT id FROM spare_parts WHERE LOWER(part_code) = LOWER($1)', [partCode])
-      if (existing.rows.length > 0) {
-        skipped += 1
-        continue
-      }
-      const stock = typeof row.stock === 'number' ? row.stock : Number(row.stock) || 0
-      const minStock = typeof row.minStock === 'number' ? row.minStock : Number(row.minStock) || 0
-      const price = parsePrice(row.price)
-      if (price == null) continue
-      const result = await query(
-        `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, price, unit, location, spec, for_machine)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-        [
-          partCode,
-          row.name.trim(),
-          canonicalSection(row.section),
-          row.category.trim(),
-          stock >= 0 ? stock : 0,
-          minStock >= 0 ? minStock : 0,
-          price,
-          row.unit?.trim() || 'pcs',
-          row.location?.trim() || '',
-          row.spec?.trim() || null,
-          row.forMachine?.trim() || null,
-        ]
-      )
-      const newPart = rowToSparePart(result.rows[0])
-      if (newPart.stock > 0) {
-        await query(
-          `INSERT INTO spare_part_history (part_id, part_code, part_name, section, type, qty, unit, reason)
-           VALUES ($1, $2, $3, $4, 'in', $5, $6, 'Stok awal (import)')`,
-          [result.rows[0].id, newPart.partCode, newPart.name, newPart.section || 'Umum', newPart.stock, newPart.unit]
+      try {
+        const existing = await query('SELECT id FROM spare_parts WHERE LOWER(part_code) = LOWER($1)', [partCode])
+        if (existing.rows.length > 0) {
+          skipped += 1
+          continue
+        }
+        const stock = toInt(row.stock)
+        const minStock = toInt(row.minStock)
+        const price = parsePrice(row.price)
+        if (price == null) {
+          failed += 1
+          if (!firstError) firstError = `Harga tidak valid pada ${partCode}.`
+          continue
+        }
+        const result = await query(
+          `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, price, unit, location, spec, for_machine)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+          [
+            partCode,
+            row.name.trim(),
+            canonicalSection(row.section),
+            row.category.trim(),
+            stock,
+            minStock,
+            price,
+            row.unit?.trim() || 'pcs',
+            row.location?.trim() || '',
+            row.spec?.trim() || null,
+            row.forMachine?.trim() || null,
+          ]
         )
+        const newPart = rowToSparePart(result.rows[0])
+        if (newPart.stock > 0) {
+          await query(
+            `INSERT INTO spare_part_history (part_id, part_code, part_name, section, type, qty, unit, reason)
+             VALUES ($1, $2, $3, $4, 'in', $5, $6, 'Stok awal (import)')`,
+            [result.rows[0].id, newPart.partCode, newPart.name, newPart.section || 'Umum', newPart.stock, newPart.unit]
+          )
+        }
+        created.push(newPart)
+      } catch (rowError) {
+        failed += 1
+        if (!firstError) firstError = `${partCode}: ${dbErrorMessage(rowError)}`
+        console.error('Import spare part gagal', partCode, rowError)
       }
-      created.push(newPart)
     }
-    res.status(201).json({ imported: created.length, skipped, parts: created })
+    if (created.length === 0) {
+      return res.status(400).json({
+        error: firstError || 'Tidak ada baris yang berhasil diimpor.',
+        imported: 0,
+        skipped,
+        failed,
+      })
+    }
+    res.status(201).json({
+      imported: created.length,
+      skipped,
+      failed,
+      error: failed ? firstError : undefined,
+      parts: created,
+    })
   } catch (e) {
     console.error(e)
-    res.status(500).json({ error: 'Gagal mengimpor spare parts' })
+    res.status(500).json({ error: `Gagal mengimpor spare parts. ${dbErrorMessage(e)}` })
   }
 })
 

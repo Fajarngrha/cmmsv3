@@ -28,7 +28,9 @@ export interface AuthUser {
 
 const DEFAULT_AUTH_USERS: SeedUser[] = [
   { username: 'adminmtn', password: 'Admin!#2026', displayName: 'Administrator 2W', role: 'Admin' },
+  { username: 'adminuser', password: 'Adminuser', displayName: 'Administrator', role: 'Manager' },
   { username: 'warehouse-2w', password: 'Warehouse!#2026', displayName: 'Warehouse 2W', role: 'Admin' },
+  { username: 'warehouse-2wtab', password: 'Warehouse!#2026', displayName: 'Warehouse 2W', role: 'Admin' },
   { username: 'Chandra', password: 'Chandra_wh4w!#2026', displayName: 'Chandra', role: 'Manager' },
   { username: 'Erwin', password: 'Erwin130175!#2026', displayName: 'Erwin Sutarno', role: 'Manager' },
   { username: 'Harun', password: 'Harun_wh2w!#2026', displayName: 'MK Harun', role: 'Manager' },
@@ -118,6 +120,18 @@ export async function ensureSparePartHistoryValidation(): Promise<void> {
 
 export async function ensureSparePartsPrice(): Promise<void> {
   await query(`ALTER TABLE spare_parts ADD COLUMN IF NOT EXISTS price NUMERIC(14, 2) NOT NULL DEFAULT 0`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN part_code TYPE VARCHAR(120)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN name TYPE VARCHAR(500)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN section TYPE VARCHAR(150)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN category TYPE VARCHAR(200)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN unit TYPE VARCHAR(50)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN location TYPE VARCHAR(255)`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN spec TYPE TEXT`)
+  await query(`ALTER TABLE spare_parts ALTER COLUMN for_machine TYPE TEXT`)
+  await query(`ALTER TABLE spare_part_history ALTER COLUMN part_code TYPE VARCHAR(120)`)
+  await query(`ALTER TABLE spare_part_history ALTER COLUMN part_name TYPE VARCHAR(500)`)
+  await query(`ALTER TABLE spare_part_history ALTER COLUMN section TYPE VARCHAR(150)`)
+  await query(`ALTER TABLE spare_part_history ALTER COLUMN unit TYPE VARCHAR(50)`)
 }
 
 export async function ensureSparePartsSection(): Promise<void> {
