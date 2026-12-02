@@ -132,6 +132,8 @@ export async function ensureSparePartsPrice(): Promise<void> {
   await query(`ALTER TABLE spare_part_history ALTER COLUMN part_name TYPE VARCHAR(500)`)
   await query(`ALTER TABLE spare_part_history ALTER COLUMN section TYPE VARCHAR(150)`)
   await query(`ALTER TABLE spare_part_history ALTER COLUMN unit TYPE VARCHAR(50)`)
+  await query(`DROP INDEX IF EXISTS uq_spare_parts_part_code`)
+  await query(`CREATE INDEX IF NOT EXISTS idx_spare_parts_part_code ON spare_parts (part_code)`)
 }
 
 export async function ensureSparePartsSection(): Promise<void> {

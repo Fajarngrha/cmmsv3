@@ -120,6 +120,7 @@ export function Inventory() {
   const [historySearch, setHistorySearch] = useState('')
   const [historyPage, setHistoryPage] = useState(1)
   const [importMessage, setImportMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [skippedImport, setSkippedImport] = useState<Array<{ partCode: string; name: string; spec: string }>>([])
   const [importing, setImporting] = useState(false)
   const [pendingImport, setPendingImport] = useState<ImportPartPayload[] | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SparePart | null>(null)
@@ -159,6 +160,7 @@ export function Inventory() {
     const file = e.target.files?.[0]
     e.target.value = ''
     setImportMessage(null)
+    setSkippedImport([])
     if (!file) return
     if (!file.name.toLowerCase().endsWith('.csv')) {
       setImportMessage({ type: 'err', text: 'Pilih file CSV (.csv).' })
@@ -229,16 +231,32 @@ export function Inventory() {
       body: JSON.stringify({ parts: pendingImport, managerName, managerPassword }),
     })
       .then(async (res) => {
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(data.error || 'Gagal mengimpor. Periksa koneksi atau format data.')
-        return data as { imported?: number; skipped?: number; failed?: number; error?: string }
+        const data = await res.json().catch(() => ({})) as {
+          error?: string
+          imported?: number
+          skipped?: number
+          failed?: number
+          skippedParts?: Array<{ partCode: string; name: string; spec: string }>
+        }
+        if (!res.ok) {
+          if (data.skippedParts?.length) {
+            setSkippedImport(data.skippedParts)
+            setImportMessage({ type: 'err', text: data.error || 'Part Code duplikat tidak diimpor.' })
+            setPendingImport(null)
+            return
+          }
+          throw new Error(data.error || 'Gagal mengimpor. Periksa koneksi atau format data.')
+        }
+        return data
       })
       .then((data) => {
+        if (!data) return
         load()
         loadHistory()
+        setSkippedImport(data.skippedParts ?? [])
         const msg = [
           data.skipped
-            ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati (Part Code duplikat).`
+            ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati karena Part Code sudah ada.`
             : `${data.imported ?? 0} spare part berhasil diimpor.`,
           data.failed ? `${data.failed} baris gagal. ${data.error || ''}`.trim() : '',
         ].filter(Boolean).join(' ')
@@ -471,6 +489,32 @@ export function Inventory() {
         >
           {importMessage.text}
         </p>
+      )}
+      {skippedImport.length > 0 && (
+        <div style={{ margin: '-0.25rem 0 1rem', padding: '0.75rem', borderRadius: 6, background: '#fef9c3', color: '#854d0e', fontSize: '0.85rem' }}>
+          <strong>Part Code yang bentrok ({skippedImport.length})</strong>
+          <p style={{ margin: '0.35rem 0 0.5rem' }}>Ubah Part Code tiap barang agar tidak sama. Lokasi rak boleh tetap di kolom Location.</p>
+          <div style={{ maxHeight: 180, overflow: 'auto', background: '#fff', borderRadius: 6 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ textAlign: 'left' }}>
+                  <th style={{ padding: '0.4rem 0.6rem' }}>Part Code</th>
+                  <th style={{ padding: '0.4rem 0.6rem' }}>Nama</th>
+                  <th style={{ padding: '0.4rem 0.6rem' }}>Spesifikasi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {skippedImport.map((row, index) => (
+                  <tr key={`${row.partCode}-${index}`} style={{ borderTop: '1px solid #fde68a' }}>
+                    <td style={{ padding: '0.4rem 0.6rem' }}>{row.partCode}</td>
+                    <td style={{ padding: '0.4rem 0.6rem' }}>{row.name}</td>
+                    <td style={{ padding: '0.4rem 0.6rem' }}>{row.spec || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
       {/* <p style={{ margin: '-0.5rem 0 1rem', fontSize: '0.8rem', color: '#64748b' }}>
         Format import: file <strong>.csv</strong>. Kolom wajib: <strong>Nama</strong>, <strong>Category</strong>. Isi <strong>Section</strong> (contoh Molding, Die Casting, atau Umum). Opsional: Part Code, Stock, Min Stock, Unit, Location, Spesifikasi, Untuk Mesin.

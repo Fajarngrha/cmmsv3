@@ -96,7 +96,7 @@ export function AddSparePartModal({ onClose, onSuccess }: AddSparePartModalProps
               type="text"
               value={partCode}
               onChange={(e) => setPartCode(e.target.value)}
-              placeholder="Kosongkan untuk auto-generate"
+              placeholder="Boleh sama, misalnya kode rak"
             />
           </div>
           <div className="form-group">

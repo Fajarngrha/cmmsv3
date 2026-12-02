@@ -130,11 +130,11 @@ CREATE TABLE spare_parts (
   updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX uq_spare_parts_part_code ON spare_parts (part_code);
+CREATE INDEX idx_spare_parts_part_code ON spare_parts (part_code);
 CREATE INDEX idx_spare_parts_category ON spare_parts (category);
 CREATE INDEX idx_spare_parts_section ON spare_parts (section);
 
-COMMENT ON COLUMN spare_parts.spec IS 'Spesifikasi part';
+COMMENT ON COLUMN spare_parts.part_code IS 'Kode atau detail lokasi. Boleh sama antar barang.';
 COMMENT ON COLUMN spare_parts.for_machine IS 'Untuk mesin';
 COMMENT ON COLUMN spare_parts.section IS 'Section pemilik / pemakai part. Umum = stok bersama semua section.';
 COMMENT ON COLUMN spare_parts.price IS 'Harga satuan. Total nilai = price * stock.';

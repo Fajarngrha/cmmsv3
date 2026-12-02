@@ -105,8 +105,6 @@ inventoryRouter.post('/inventory/spare-parts', async (req, res) => {
     const countResult = await query('SELECT COUNT(*)::int AS c FROM spare_parts')
     const nextNum = (countResult.rows[0]?.c ?? 0) + 1
     const partCode = body.partCode?.trim() || `PRT-${String(nextNum).padStart(3, '0')}`
-    const existing = await query('SELECT id FROM spare_parts WHERE LOWER(part_code) = LOWER($1)', [partCode])
-    if (existing.rows.length > 0) return res.status(400).json({ error: 'Part code sudah digunakan.' })
     const stock = typeof body.stock === 'number' ? body.stock : Number(body.stock) || 0
     const minStock = typeof body.minStock === 'number' ? body.minStock : Number(body.minStock) || 0
     const price = parsePrice(body.price)
@@ -168,7 +166,7 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
     const list = Array.isArray(body?.parts) ? body.parts : []
     if (list.length === 0) return res.status(400).json({ error: 'Data spare parts kosong. Kirim array parts.' })
     const created: ReturnType<typeof rowToSparePart>[] = []
-    let skipped = 0
+    const skippedParts: Array<{ partCode: string; name: string; spec: string }> = []
     let failed = 0
     let firstError = ''
     let countResult = await query('SELECT COUNT(*)::int AS c FROM spare_parts')
@@ -178,11 +176,6 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
       nextNum += 1
       const partCode = row.partCode?.trim() || `PRT-${String(nextNum).padStart(3, '0')}`
       try {
-        const existing = await query('SELECT id FROM spare_parts WHERE LOWER(part_code) = LOWER($1)', [partCode])
-        if (existing.rows.length > 0) {
-          skipped += 1
-          continue
-        }
         const stock = toInt(row.stock)
         const minStock = toInt(row.minStock)
         const price = parsePrice(row.price)
@@ -224,16 +217,21 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
       }
     }
     if (created.length === 0) {
+      const duplicateNote = skippedParts.length > 0
+        ? `${skippedParts.length} baris tidak diimpor karena Part Code sudah ada. Nama dan spesifikasi yang sama tidak masalah. Setiap barang wajib punya Part Code sendiri.`
+        : 'Tidak ada baris yang berhasil diimpor.'
       return res.status(400).json({
-        error: firstError || 'Tidak ada baris yang berhasil diimpor.',
+        error: firstError || duplicateNote,
         imported: 0,
-        skipped,
+        skipped: skippedParts.length,
+        skippedParts,
         failed,
       })
     }
     res.status(201).json({
       imported: created.length,
-      skipped,
+      skipped: skippedParts.length,
+      skippedParts,
       failed,
       error: failed ? firstError : undefined,
       parts: created,
@@ -256,7 +254,6 @@ inventoryRouter.get('/inventory/spare-parts/history', async (req, res) => {
         FROM spare_part_history h
         LEFT JOIN spare_parts p
           ON p.id = h.part_id
-          OR LOWER(p.part_code) = LOWER(h.part_code)
         WHERE h.type = $1
         ORDER BY h.created_at DESC
         `,
@@ -270,7 +267,6 @@ inventoryRouter.get('/inventory/spare-parts/history', async (req, res) => {
         FROM spare_part_history h
         LEFT JOIN spare_parts p
           ON p.id = h.part_id
-          OR LOWER(p.part_code) = LOWER(h.part_code)
         ORDER BY h.created_at DESC
         `
       )
