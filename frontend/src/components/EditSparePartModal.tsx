@@ -33,6 +33,7 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
   const [stock, setStock] = useState<number | ''>(part.stock)
   const [price, setPrice] = useState<number | ''>(part.price ?? 0)
   const [minStock, setMinStock] = useState<number | ''>(part.minStock)
+  const [unit, setUnit] = useState(part.unit ?? 'pcs')
   const [location, setLocation] = useState(part.location ?? '')
   const [awaitingManager, setAwaitingManager] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -57,6 +58,14 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
     }
     if (!Number.isFinite(priceNum) || priceNum < 0) {
       setError('Harga harus angka >= 0.')
+      return false
+    }
+    if (!unit.trim()) {
+      setError('Unit wajib diisi.')
+      return false
+    }
+    if (unit.trim().length > 50) {
+      setError('Unit maksimal 50 karakter.')
       return false
     }
     if (!Number.isInteger(min) || min < 0) {
@@ -88,6 +97,7 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
         stock: stockNum,
         price: priceNum,
         minStock: min,
+        unit: unit.trim(),
         location: location.trim(),
         managerName: managerName.trim(),
         managerPassword,
@@ -202,6 +212,20 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
             />
           </div>
 
+          <div className="form-group">
+            <label className="label" htmlFor="edit-unit">Unit *</label>
+            <input
+              id="edit-unit"
+              className="input"
+              type="text"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="pcs, doz, set, L"
+              maxLength={50}
+              required
+            />
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
             <div className="form-group">
               <label className="label" htmlFor="edit-category">Category *</label>
@@ -254,7 +278,7 @@ export function EditSparePartModal({ part, onClose, onSuccess }: EditSparePartMo
       </div>
       {awaitingManager && (
         <ManagerConfirmModal
-          description={`Perubahan stok ${part.partCode} dari ${part.stock} menjadi ${stockNum} ${part.unit || 'pcs'} perlu disetujui manager.`}
+          description={`Perubahan stok ${part.partCode} dari ${part.stock} menjadi ${stockNum} ${unit.trim() || 'pcs'} perlu disetujui manager.`}
           submitting={submitting}
           error={error}
           onCancel={() => {

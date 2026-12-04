@@ -308,6 +308,7 @@ inventoryRouter.patch('/inventory/spare-parts/:id', async (req, res) => {
       price?: number
       stock?: number
       location?: string
+      unit?: string
       managerName?: string
       managerPassword?: string
     }
@@ -368,6 +369,14 @@ inventoryRouter.patch('/inventory/spare-parts/:id', async (req, res) => {
     if (typeof body.location === 'string') {
       updates.push(`location = $${idx++}`)
       params.push(body.location.trim())
+    }
+
+    if (typeof body.unit === 'string') {
+      const unit = body.unit.trim()
+      if (!unit) return res.status(400).json({ error: 'Unit wajib diisi.' })
+      if (unit.length > 50) return res.status(400).json({ error: 'Unit maksimal 50 karakter.' })
+      updates.push(`unit = $${idx++}`)
+      params.push(unit)
     }
 
     let nextStock: number | null = null

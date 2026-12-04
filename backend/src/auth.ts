@@ -39,6 +39,8 @@ const DEFAULT_AUTH_USERS: SeedUser[] = [
   { username: 'admindiesdc', password: 'Adminmtndc!#2026', displayName: 'Administrator Mtn DC 2W', role: 'Admin' },
   { username: 'admindiespress', password: 'Admindiespress!#2026', displayName: 'Administrator Dies Press DC 2W', role: 'Admin' },
   { username: 'admindiesmolding', password: 'Warehousediesmld!#2026', displayName: 'Administrator Dies Molding DC 2W', role: 'Admin' },
+  { username: 'Purnomo', password: 'Purnomo_4w!#2026', displayName: 'Purnomo', role: 'Manager' },
+  { username: 'Yayan', password: 'Yayan_4w!#2026', displayName: 'Yayan Turyana', role: 'Manager' },
 ]
 
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '12h'
