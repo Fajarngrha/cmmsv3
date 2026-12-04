@@ -933,7 +933,7 @@ export function Inventory() {
       )}
       {pendingClearIds && (
         <ManagerConfirmModal
-          description={`Hapus ${pendingClearIds.length} riwayat yang sesuai filter (${pendingClearLabel}) perlu disetujui manager. Data di luar filter tidak dihapus.`}
+          description={`Hapus ${pendingClearIds.length} riwayat yang sesuai filter (${pendingClearLabel}) perlu disetujui manager.`}
           submitting={managerSubmitting}
           error={managerError}
           onCancel={closeManagerPrompt}
