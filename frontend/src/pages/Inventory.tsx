@@ -239,7 +239,6 @@ export function Inventory() {
           imported?: number
           updated?: number
           failed?: number
-          error?: string
           skippedParts?: Array<{ partCode: string; name: string; spec: string }>
         }
         if (!res.ok) {
