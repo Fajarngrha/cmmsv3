@@ -31,6 +31,7 @@ function describeSparePartChanges(
     ['Spesifikasi', 'spec'],
     ['Untuk Mesin', 'for_machine'],
     ['Category', 'category'],
+    ['Part Code', 'part_code'],
     ['Stock', 'stock'],
     ['Min Stock', 'min_stock'],
     ['Harga', 'price'],
@@ -147,6 +148,7 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
       managerName?: string
       managerPassword?: string
       parts: Array<{
+        id?: number
         partCode?: string
         name?: string
         section?: string
@@ -162,15 +164,52 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
     }
     const manager = await requireManager(body, res)
     if (!manager) return
+    const approvedBy = manager.displayName || manager.username
     await ensureSparePartsPrice()
     const list = Array.isArray(body?.parts) ? body.parts : []
     if (list.length === 0) return res.status(400).json({ error: 'Data spare parts kosong. Kirim array parts.' })
     const created: ReturnType<typeof rowToSparePart>[] = []
-    const skippedParts: Array<{ partCode: string; name: string; spec: string }> = []
+    let updated = 0
     let failed = 0
     let firstError = ''
     let countResult = await query('SELECT COUNT(*)::int AS c FROM spare_parts')
     let nextNum = countResult.rows[0]?.c ?? 0
+
+    const applyUpdate = async (before: Record<string, unknown>, values: unknown[]) => {
+      const result = await query(
+        `UPDATE spare_parts
+         SET part_code = $1, name = $2, section = $3, category = $4, stock = $5, min_stock = $6,
+             price = $7, unit = $8, location = $9, spec = $10, for_machine = $11
+         WHERE id = $12
+         RETURNING *`,
+        values
+      )
+      const after = result.rows[0]
+      if (!after) return false
+      const changes = describeSparePartChanges(before, after)
+      if (changes.length > 0) {
+        const oldStock = Number(before.stock)
+        const newStock = Number(after.stock)
+        await query(
+          `INSERT INTO spare_part_history (part_id, part_code, part_name, section, type, qty, unit, reason, pic, validated_by)
+           VALUES ($1, $2, $3, $4, 'edit', $5, $6, $7, $8, $9)`,
+          [
+            after.id,
+            after.part_code,
+            after.name,
+            String(after.section || 'Umum'),
+            Math.abs(newStock - oldStock),
+            after.unit,
+            `Import oleh ${approvedBy}: ${changes.join('; ')}`,
+            approvedBy,
+            approvedBy,
+          ]
+        )
+        updated += 1
+      }
+      return true
+    }
+
     for (const row of list) {
       if (!row.name?.trim() || !row.category?.trim()) continue
       nextNum += 1
@@ -184,22 +223,45 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
           if (!firstError) firstError = `Harga tidak valid pada ${partCode}.`
           continue
         }
+        const section = canonicalSection(row.section)
+        const spec = row.spec?.trim() || null
+        const values = [
+          partCode,
+          row.name.trim(),
+          section,
+          row.category.trim(),
+          stock,
+          minStock,
+          price,
+          row.unit?.trim() || 'pcs',
+          row.location?.trim() || '',
+          spec,
+          row.forMachine?.trim() || null,
+        ]
+        const rowId = Number(row.id)
+        let existing = Number.isInteger(rowId) && rowId > 0
+          ? await query('SELECT * FROM spare_parts WHERE id = $1', [rowId])
+          : { rows: [] as Record<string, unknown>[] }
+        if (existing.rows.length === 0) {
+          existing = await query(
+            `SELECT * FROM spare_parts
+             WHERE LOWER(part_code) = LOWER($1)
+               AND LOWER(name) = LOWER($2)
+               AND LOWER(COALESCE(spec, '')) = LOWER($3)
+               AND section = $4`,
+            [partCode, row.name.trim(), spec ?? '', section]
+          )
+        }
+        if (existing.rows.length > 0) {
+          for (const before of existing.rows) {
+            await applyUpdate(before, [...values, before.id])
+          }
+          continue
+        }
         const result = await query(
           `INSERT INTO spare_parts (part_code, name, section, category, stock, min_stock, price, unit, location, spec, for_machine)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-          [
-            partCode,
-            row.name.trim(),
-            canonicalSection(row.section),
-            row.category.trim(),
-            stock,
-            minStock,
-            price,
-            row.unit?.trim() || 'pcs',
-            row.location?.trim() || '',
-            row.spec?.trim() || null,
-            row.forMachine?.trim() || null,
-          ]
+          values
         )
         const newPart = rowToSparePart(result.rows[0])
         if (newPart.stock > 0) {
@@ -216,22 +278,17 @@ inventoryRouter.post('/inventory/spare-parts/import', async (req, res) => {
         console.error('Import spare part gagal', partCode, rowError)
       }
     }
-    if (created.length === 0) {
-      const duplicateNote = skippedParts.length > 0
-        ? `${skippedParts.length} baris tidak diimpor karena Part Code sudah ada. Nama dan spesifikasi yang sama tidak masalah. Setiap barang wajib punya Part Code sendiri.`
-        : 'Tidak ada baris yang berhasil diimpor.'
+    if (created.length === 0 && updated === 0) {
       return res.status(400).json({
-        error: firstError || duplicateNote,
+        error: firstError || 'Tidak ada baris yang berhasil diimpor atau diperbarui.',
         imported: 0,
-        skipped: skippedParts.length,
-        skippedParts,
+        updated: 0,
         failed,
       })
     }
     res.status(201).json({
       imported: created.length,
-      skipped: skippedParts.length,
-      skippedParts,
+      updated,
       failed,
       error: failed ? firstError : undefined,
       parts: created,

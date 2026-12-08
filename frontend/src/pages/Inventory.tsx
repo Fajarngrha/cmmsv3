@@ -25,6 +25,7 @@ interface SparePart {
 }
 
 interface ImportPartPayload {
+  id?: number
   partCode?: string
   name: string
   spec?: string
@@ -55,6 +56,7 @@ interface SparePartMovement {
 
 /** Kolom CSV untuk import (harus sama dengan yang dibaca handleImportFile). */
 const IMPORT_CSV_COLUMNS: CsvColumn<Record<string, string | number>>[] = [
+  { header: 'Id', key: 'id' },
   { header: 'Part Code', key: 'partCode' },
   { header: 'Nama', key: 'name' },
   { header: 'Section', key: 'section' },
@@ -177,6 +179,7 @@ export function Inventory() {
             const name = csvField(r, 'Nama', 'name', 'Name')
             const category = csvField(r, 'Category', 'category', 'Kategori', 'kategori')
             return {
+              id: Number(csvField(r, 'Id', 'ID', 'id')) || undefined,
               partCode: csvField(r, 'Part Code', 'partCode', 'Kode', 'Kode Part') || undefined,
               name,
               spec: csvField(r, 'Spesifikasi', 'spec') || undefined,
@@ -234,8 +237,9 @@ export function Inventory() {
         const data = await res.json().catch(() => ({})) as {
           error?: string
           imported?: number
-          skipped?: number
+          updated?: number
           failed?: number
+          error?: string
           skippedParts?: Array<{ partCode: string; name: string; spec: string }>
         }
         if (!res.ok) {
@@ -255,9 +259,7 @@ export function Inventory() {
         loadHistory()
         setSkippedImport(data.skippedParts ?? [])
         const msg = [
-          data.skipped
-            ? `${data.imported ?? 0} spare part diimpor, ${data.skipped} dilewati karena Part Code sudah ada.`
-            : `${data.imported ?? 0} spare part berhasil diimpor.`,
+          `${data.updated ?? 0} barang diperbarui, ${data.imported ?? 0} barang baru ditambahkan.`,
           data.failed ? `${data.failed} baris gagal. ${data.error || ''}`.trim() : '',
         ].filter(Boolean).join(' ')
         setImportMessage({ type: data.failed ? 'err' : 'ok', text: msg })
@@ -442,21 +444,20 @@ export function Inventory() {
           className="btn btn-secondary"
           onClick={() => {
             const columns: CsvColumn<SparePart>[] = [
+              { header: 'Id', key: 'id' },
               { header: 'Part Code', key: 'partCode' },
               { header: 'Nama', key: 'name' },
               { header: 'Section', getValue: (p) => canonicalSection(p.section) },
-              { header: 'Spesifikasi', getValue: (p) => p.spec ?? '—' },
-              { header: 'Untuk Mesin', getValue: (p) => p.forMachine ?? '—' },
+              { header: 'Spesifikasi', getValue: (p) => p.spec ?? '' },
+              { header: 'Untuk Mesin', getValue: (p) => p.forMachine ?? '' },
               { header: 'Category', key: 'category' },
               { header: 'Stock', key: 'stock' },
               { header: 'Min Stock', key: 'minStock' },
               { header: 'Harga', key: 'price' },
-              { header: 'Total Harga', getValue: (p) => (Number(p.price) || 0) * (Number(p.stock) || 0) },
               { header: 'Unit', key: 'unit' },
               { header: 'Location', key: 'location' },
-              { header: 'Status', getValue: (p) => (p.stock < p.minStock ? 'Low Stock' : 'OK') },
             ]
-            exportToCsv(filtered, columns, `inventory-spare-parts-${new Date().toISOString().slice(0, 10)}.csv`)
+            exportToCsv(parts, columns, `inventory-spare-parts-${new Date().toISOString().slice(0, 10)}.csv`)
           }}
         >
           Export to CSV
