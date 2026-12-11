@@ -356,6 +356,7 @@ export function Inventory() {
 
     history
       .filter((h) => h.type === 'out')
+      .filter((h) => !sectionFilter || canonicalSection(h.section) === canonicalSection(sectionFilter))
       .forEach((h) => {
         const key = h.partId || h.partCode || h.partName
         if (!byPart[key]) {
@@ -375,7 +376,7 @@ export function Inventory() {
         partCode: p.partCode,
         fullName: p.partName,
       }))
-  }, [history])
+  }, [history, sectionFilter])
 
   const lowStockCount = partsForSection.filter((p) => p.stock < p.minStock).length
   const warehouseValue = partsForSection.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.stock) || 0), 0)
@@ -521,7 +522,26 @@ export function Inventory() {
       </p> */}
 
       <div className="card" style={{ marginBottom: '1.5rem' }}>
-        <h3 style={{ margin: '0 0 1rem', fontSize: '1rem' }}>Grafik Penggunaan Sparepart</h3>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '1rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1rem' }}>
+            Grafik Keluar Barang{sectionFilter ? ` — ${sectionFilter}` : ''}
+          </h3>
+          <select
+            className="select"
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            style={{ width: 'auto', minWidth: 180 }}
+            aria-label="Filter section grafik"
+          >
+            <option value="">Semua Section</option>
+            {sectionOptions.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        {mostIssuedPartsData.length === 0 ? (
+          <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>Belum ada barang keluar untuk section ini.</p>
+        ) : (
         <ResponsiveContainer width="100%" height={280}>
           <BarChart data={mostIssuedPartsData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -542,6 +562,7 @@ export function Inventory() {
             <Bar dataKey="issuedQty" name="Qty Keluar" fill="#3b82f6" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
+        )}
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
